@@ -1,0 +1,113 @@
+name: Сборка
+
+# push в main — тесты и сборка (файлы в Artifacts); тег v1.2.3 — то же и выпуск (Release)
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      MUSOR_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Тег и версия совпадают
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $v = [regex]::Match((Get-Content lib\version.rb -Raw), "VERSION = '([\d.]+)'").Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "тег $env:GITHUB_REF_NAME, а в программе $v" }
+      - name: Инструменты
+        run: |
+          gem install ocran:1.5.1 libui:0.1.2 glimmer-dsl-libui:0.13.1 minitest --no-document
+          pip install -q -r test_okno\requirements.txt
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Тесты без окна
+        run: |
+          ruby test\run_tests.rb
+          if ($LASTEXITCODE) { throw 'тесты не прошли' }
+      - name: Сборка
+        run: .\tools\build.ps1
+      - name: Установка в папку с русским именем и пробелом
+        run: |
+          $d = "$env:LOCALAPPDATA\Programs\Проверка установки\Мусорщик"
+          $p = Start-Process dist\Musorshchik-Setup.exe -ArgumentList '/S', "/D=$d" -Wait -PassThru
+          if ($p.ExitCode) { throw "установщик: код $($p.ExitCode)" }
+          foreach ($f in 'Musorshchik.exe', 'Uninstall.exe', 'src\scanner.rb') { if (-not (Test-Path "$d\$f")) { throw "после установки нет $f" } }
+          "MUSOR_APP=$d\Musorshchik.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Тесты окна установленной программы
+        run: |
+          python -m pytest test_okno -v --tb=short
+          if ($LASTEXITCODE) { throw 'тесты окна не прошли' }
+      - name: Обновление поверх и отказ, когда программа открыта
+        run: |
+          $d = Split-Path $env:MUSOR_APP
+          $app = Start-Process $env:MUSOR_APP -PassThru; Start-Sleep 15
+          $p = Start-Process dist\Musorshchik-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 3) { throw "открытая программа: ждали код 3, получили $($p.ExitCode)" }
+          if ($app.HasExited) { throw 'установщик не должен закрывать программу' }
+          Get-Process rubyw | Where-Object { $_.Path -like "$d\*" } | Stop-Process -Force; Start-Sleep 3
+          $p = Start-Process dist\Musorshchik-Setup.exe -ArgumentList '/S', '/RESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "обновление: код $($p.ExitCode)" }
+          Start-Sleep 15
+          $r = Get-Process rubyw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$d\*" }
+          if (-not $r) { throw 'после обновления программа не открылась' }
+          $r | Stop-Process -Force; Start-Sleep 3
+      - name: Снимки
+        run: python test_okno\snimki_dlya_readme.py snimki
+      - name: Удаление
+        run: |
+          $d = Split-Path $env:MUSOR_APP
+          Set-Content "$d\чужой файл.txt" 'x'
+          Start-Process "$d\Uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 8
+          if (Test-Path "$d\src") { throw 'после удаления осталась программа' }
+          if (-not (Test-Path "$d\чужой файл.txt")) { throw 'удалён чужой файл из папки' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snimki
+          path: |
+            snimki
+            test_okno/snimki
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Musorshchik
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Musorshchik
+          path: dist
+      - name: Описание выпуска
+        run: awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Мусорщик ${{ github.ref_name }}
+          body_path: notes.md
+          files: dist/*

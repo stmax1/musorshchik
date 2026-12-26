@@ -1,0 +1,6 @@
+pytest
+pytest-timeout
+pywinauto
+pywin32
+psutil
+pillow

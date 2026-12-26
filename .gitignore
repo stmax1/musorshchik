@@ -1,0 +1,7 @@
+build/
+dist/
+__pycache__/
+.pytest_cache/
+test_okno/snimki/
+# рабочие заметки, не для репозитория
+NOTES.md
