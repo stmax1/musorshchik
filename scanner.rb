@@ -18,6 +18,25 @@ end
 
 require File.join(APP_DIR, 'lib/win32') # до libui: учит Fiddle открывать dll по пути с русскими буквами
 require 'glimmer-dsl-libui'
+
+# Пока открыто сообщение (MessageBox), таймеры libui продолжают тикать. Если сообщение открыл сам таймер,
+# он открывал бы его снова и снова. Поэтому следующий тик ждёт, пока закончится предыдущий.
+module TimerNoReentry
+  def timer(seconds = 0.1, repeat: true, &block)
+    busy = false
+    super(seconds, repeat: repeat) do
+      next true if busy # true — не останавливать таймер: libui освободила бы его дважды
+
+      busy = true
+      begin
+        block.call
+      ensure
+        busy = false
+      end
+    end
+  end
+end
+Glimmer::LibUI.singleton_class.prepend(TimerNoReentry)
 require File.join(APP_DIR, 'lib/fs_tree')
 require File.join(APP_DIR, 'lib/mft')
 require File.join(APP_DIR, 'lib/programs_tab')
