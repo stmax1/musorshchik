@@ -38,9 +38,11 @@ static class Launcher
     static int Main(string[] args)
     {
         string exe = Assembly.GetExecutingAssembly().Location, dir = Path.GetDirectoryName(exe);
-        var cmd = new StringBuilder(Quote(Path.Combine(dir, @"src\scanner.rb")));
+        // путь к скрипту — от текущей папки: полный Ruby перевёл бы в кодировку системы и потерял бы буквы, которых в ней нет
+        var cmd = new StringBuilder(@"src\scanner.rb");
         foreach (string a in args) cmd.Append(' ').Append(Quote(a));
-        var si = new ProcessStartInfo(Path.Combine(dir, @"bin\rubyw.exe"), cmd.ToString()) { UseShellExecute = false };
+        var si = new ProcessStartInfo(Path.Combine(dir, @"bin\rubyw.exe"), cmd.ToString())
+            { UseShellExecute = false, WorkingDirectory = dir, RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8 };
         // настройки чужого Ruby на этом компьютере не должны влиять
         foreach (string v in new[] { "RUBYOPT", "RUBYLIB", "BUNDLE_GEMFILE", "BUNDLER_SETUP" }) si.EnvironmentVariables.Remove(v);
         si.EnvironmentVariables["GEM_HOME"] = Path.Combine(dir, "gems");
@@ -48,7 +50,23 @@ static class Launcher
         si.EnvironmentVariables["MUSOR_EXE"] = exe;
         try
         {
-            using (Process p = Process.Start(si)) { p.WaitForExit(); return p.ExitCode; }
+            var err = new StringBuilder();
+            using (var p = new Process { StartInfo = si })
+            {
+                p.ErrorDataReceived += (s, e) => { lock (err) if (e.Data != null && err.Length < 20000) err.AppendLine(e.Data); };
+                p.Start();
+                p.BeginErrorReadLine();
+                p.WaitForExit(int.MaxValue); // без ожидания конца stderr: его могут держать запущенные из программы процессы
+                int code = p.ExitCode;
+                System.Threading.Thread.Sleep(code == 0 ? 0 : 300);
+                string text;
+                lock (err) text = err.ToString();
+                if (code == 0 || code == -1 || text.Length == 0) return code; // -1 — завершили через Диспетчер задач
+                string log = Path.Combine(Path.GetTempPath(), "Мусорщик-ошибка.txt");
+                File.WriteAllText(log, text);
+                MessageBoxW(IntPtr.Zero, "Мусорщик закрылся из-за ошибки. Подробности в файле:\n" + log, "Мусорщик: ошибка", 0x10);
+                return code;
+            }
         }
         catch (Exception e)
         {

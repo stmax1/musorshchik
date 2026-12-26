@@ -14,6 +14,7 @@ import win32process
 import win32ui
 from PIL import Image
 from pywinauto import Application
+from pywinauto.controls.common_controls import ListViewWrapper
 
 import nastroiki
 
@@ -43,7 +44,14 @@ class Programma:
         args = [a.replace("{papka}", str(papka)) for a in nastroiki.ARGS] + list(dop)
         self.proc = subprocess.Popen([nastroiki.APP] + args, env=env)
         self.processy = {self.proc.pid: psutil.Process(self.proc.pid)}
-        self.hwnd = zhdat(lambda: self.nayti(nastroiki.TITLE), nastroiki.START_TIMEOUT, "главное окно")
+        zhurnal = Path(env["TEMP"]) / "Мусорщик-ошибка.txt"
+        try:
+            self.hwnd = zhdat(lambda: self.nayti(nastroiki.TITLE + "$"), nastroiki.START_TIMEOUT, "главное окно")
+        except TimeoutError as e:
+            self.hwnd = 0
+            self.zakryt()
+            tekst = zhurnal.read_text("utf-8")[:3000] if zhurnal.exists() else "журнала ошибки нет"
+            raise TimeoutError(f"{e}\n{tekst}")
         self.okno = self.uia(self.hwnd)
 
     def pids(self):
@@ -88,28 +96,32 @@ class Programma:
         """Все надписи окна."""
         return [e.window_text() for e in (okno or self.okno).descendants(control_type="Text") if e.window_text()]
 
-    def tablica(self):
-        """Строки первой таблицы: список списков, пустые строки отброшены."""
-        stroki = []
-        for s in self.okno.child_window(control_type="List", found_index=0).children(control_type="ListItem"):
-            yacheyki = [c.window_text() for c in s.children(control_type="Text")] or [s.window_text()]
-            if any(yacheyki):
-                stroki.append(yacheyki)
-        return stroki
+    def spisok(self):
+        """Видимая таблица напрямую через сообщения ListView: UI Automation иногда не отдаёт в ней столбцы."""
+        naydeno = []
 
-    def galochka(self, nomer):
-        """Поставить галочку в строке таблицы (первый столбец)."""
-        s = self.okno.child_window(control_type="List", found_index=0).children(control_type="ListItem")[nomer]
-        s.children(control_type="CheckBox")[0].toggle()
+        def shag(h, _):
+            if win32gui.GetClassName(h) == "SysListView32" and win32gui.IsWindowVisible(h):
+                naydeno.append(h)
+            return True
+
+        win32gui.EnumChildWindows(self.hwnd, shag, None)
+        return ListViewWrapper(naydeno[0])
+
+    def tablica(self):
+        """Строки таблицы без столбца с галочками: список списков, пустые строки отброшены."""
+        t = self.spisok()
+        stroki = [[t.get_item(r, c).text() for c in range(t.column_count())] for r in range(t.item_count())]
+        return [s if s[0] else s[1:] for s in stroki if any(s)]
 
     def vybrat(self, imya):
         """Выделить строку таблицы, в первой ячейке которой есть imya."""
-        for s in self.okno.child_window(control_type="List", found_index=0).children(control_type="ListItem"):
-            if imya in s.window_text():
-                s.select()
-                return s
+        t = self.spisok()
+        for r in range(t.item_count()):
+            if imya in t.get_item(r, 0).text():
+                t.get_item(r, 0).select()
+                return
         raise AssertionError(f"в таблице нет строки «{imya}»")
-
     @staticmethod
     def uia(hwnd):
         return Application(backend="uia").connect(handle=hwnd).window(handle=hwnd)

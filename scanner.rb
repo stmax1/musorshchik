@@ -7,8 +7,7 @@ require 'rbconfig'
 # Путь самого Ruby приходит целым, поэтому в собранной программе (Ruby лежит рядом) считаем от него.
 packed = File.join(RbConfig::TOPDIR, 'src')
 APP_DIR = File.exist?(File.join(packed, 'scanner.rb')) ? packed : File.dirname(File.expand_path(__FILE__))
-# В собранном exe (Ocran) libui.dll лежит рядом со скриптом
-ENV['LIBUIDIR'] = APP_DIR if File.exist?(File.join(APP_DIR, 'libui.dll'))
+Dir.chdir(ENV['USERPROFILE']) rescue nil # не держать папку программы: её может понадобиться удалить или обновить
 
 # Режим помощника: запущен с правами администратора только чтобы удалить остатки, без окна
 if (job_i = ARGV.index('--cleanup'))
@@ -402,7 +401,7 @@ class ScannerApp
     exe = Win32.self_exe
     Win32.set_window_appmodel(hwnd, app_id: 'Musorshchik.DiskCleaner',
                                     icon: exe ? "#{exe},0" : ico,
-                                    command: exe ? %("#{exe}") : %("#{RbConfig.ruby.sub(/ruby\.exe\z/i, 'rubyw.exe')}" "#{File.expand_path(__FILE__)}"),
+                                    command: exe ? %("#{exe}") : %("#{RbConfig.ruby.sub(/ruby\.exe\z/i, 'rubyw.exe')}" "#{File.join(APP_DIR, 'scanner.rb')}"),
                                     name: 'Мусорщик')
   rescue StandardError => e
     warn e.message
@@ -422,7 +421,7 @@ class ScannerApp
       ok = Win32.run_as_admin(exe, %("#{target.chomp('\\')}"), main_hwnd)
     else
       rubyw = File.join(RbConfig::CONFIG['bindir'], 'rubyw.exe')
-      ok = Win32.run_as_admin(rubyw, %("#{File.expand_path(__FILE__)}" "#{target.chomp('\\')}"), main_hwnd)
+      ok = Win32.run_as_admin(rubyw, %("#{File.join(APP_DIR, 'scanner.rb')}" "#{target.chomp('\\')}"), main_hwnd)
     end
     if ok
       @scanner&.cancel!
@@ -1034,10 +1033,5 @@ class ScannerApp
   end
 end
 
-begin
-  ScannerApp.new.launch
-rescue Exception => e # rubocop:disable Lint/RescueException
-  # в exe нет консоли: пишем причину падения в файл
-  File.write(File.join(ENV['TEMP'] || '.', 'Мусорщик-ошибка.txt'), e.full_message(highlight: false)) unless e.is_a?(SystemExit)
-  raise
-end
+# ошибку запуска покажет и сохранит Musorshchik.exe (tools\launcher.cs)
+ScannerApp.new.launch

@@ -222,7 +222,7 @@ class MftScanner
     groups = Array.new(nw) { [] }
     chunks.each_with_index { |ch, k| groups[k % nw] << ch }
     readers = groups.map do |g|
-      io = IO.popen([ruby, WORKER], 'r+b')
+      io = IO.popen([ruby, File.basename(WORKER)], 'r+b', chdir: File.dirname(WORKER)) # имя без пути, см. tools\launcher.cs
       io.write(Marshal.dump([@letter, @rec_size, @sector, g]))
       io.close_write
       Thread.new { [io.read, io.close, $?] }
