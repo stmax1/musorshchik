@@ -57,6 +57,7 @@ jobs:
           python -m pytest test_okno -v --tb=short -x
           if ($LASTEXITCODE) { throw 'тесты окна не прошли' }
       - name: Обновление поверх и отказ, когда программа открыта
+        timeout-minutes: 5
         run: |
           $d = Split-Path $env:MUSOR_APP
           $app = Start-Process $env:MUSOR_APP -PassThru; Start-Sleep 15
@@ -64,15 +65,19 @@ jobs:
           if ($p.ExitCode -ne 3) { throw "открытая программа: ждали код 3, получили $($p.ExitCode)" }
           if ($app.HasExited) { throw 'установщик не должен закрывать программу' }
           Get-Process rubyw | Where-Object { $_.Path -like "$d\*" } | Stop-Process -Force; Start-Sleep 3
-          $p = Start-Process dist\Musorshchik-Setup.exe -ArgumentList '/S', '/RESTART' -Wait -PassThru
+          # не -Wait: он ждал бы и открытую установщиком программу
+          $p = Start-Process dist\Musorshchik-Setup.exe -ArgumentList '/S', '/RESTART' -PassThru; $null = $p.Handle
+          if (-not $p.WaitForExit(120000)) { throw 'установщик не закончил за 2 минуты' }
           if ($p.ExitCode) { throw "обновление: код $($p.ExitCode)" }
           Start-Sleep 15
           $r = Get-Process rubyw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$d\*" }
           if (-not $r) { throw 'после обновления программа не открылась' }
           $r | Stop-Process -Force; Start-Sleep 3
       - name: Снимки
+        timeout-minutes: 5
         run: python test_okno\snimki_dlya_readme.py snimki
       - name: Удаление
+        timeout-minutes: 3
         run: |
           $d = Split-Path $env:MUSOR_APP
           Set-Content "$d\чужой файл.txt" 'x'

@@ -15,7 +15,8 @@
         Invoke-WebRequest "$repo/releases/download/v$ver/Musorshchik-Setup.exe" -OutFile "$dir\Musorshchik-Setup.exe" -UseBasicParsing
         if ((Get-FileHash "$dir\Musorshchik-Setup.exe" -Algorithm SHA256).Hash -ne $sha) { throw 'Файл скачался с ошибкой: не сошлась контрольная сумма' }
         Write-Host 'Устанавливаю...'
-        $p = Start-Process "$dir\Musorshchik-Setup.exe" -ArgumentList '/S', '/RESTART' -Wait -PassThru
+        $p = Start-Process "$dir\Musorshchik-Setup.exe" -ArgumentList '/S', '/RESTART' -PassThru; $null = $p.Handle
+        $p.WaitForExit()      # не -Wait: он ждал бы и саму открывшуюся программу
         if ($p.ExitCode -eq 3) { throw 'Мусорщик открыт: закройте его и повторите команду' }
         if ($p.ExitCode) { throw "Установщик вернул ошибку $($p.ExitCode)" }
     } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
