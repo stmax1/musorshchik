@@ -68,11 +68,9 @@ module ProgramsTab
               editable true
               on_clicked { check_all_leftovers(!(@left_rows || []).all?(&:first)) } # клик по заголовку — все/ничего
             }
-            text_column('Путь')
-            text_column('Размер')
-            text_column('Что')
-            text_column('Почему найдено')
-            text_column('Что это')
+            ['Путь', 'Размер', 'Что', 'Почему найдено', 'Что это'].each_with_index do |t, i|
+              text_column(t) { on_clicked { sort_leftovers(i + 1) } }
+            end
             cell_rows []
             sortable false
             selection_mode :zero_or_one
@@ -138,6 +136,7 @@ module ProgramsTab
   def sort_programs(col)
     @prog_desc = @prog_sort == col ? !@prog_desc : col == 3 # размер — сразу по убыванию
     @prog_sort = col
+    sort_arrow(@prog_table, col, @prog_desc)
     refresh_programs_table
   end
 
@@ -277,7 +276,7 @@ module ProgramsTab
       end
       [l.checked, l.path, l.size ? Fmt.size(l.size) : '', kinds[l.kind], l.reason, note]
     end
-    @left_table.cell_rows = @left_rows
+    order_leftovers
     sum = items.sum { |l| l.size.to_i }
     @left_title.text = if items.empty?
                          "Остатков «#{app.name}» не найдено."
@@ -285,6 +284,24 @@ module ProgramsTab
                          "Остатки «#{app.name}»: #{items.size} шт., #{Fmt.size(sum)}. " \
                            'Отмечено уверенное; остальное проверьте сами.'
                        end
+  end
+
+  def sort_leftovers(col)
+    sort_toggle(:left, @left_table, col, col == 2)
+    order_leftovers
+  end
+
+  # Остатки и строки с галочками переставляем вместе: по номеру строки решается, что удалять
+  def order_leftovers
+    if (col, desc = sort_state(:left))
+      by = col == 2 ? ->(i) { @leftovers[i].size } : ->(i) { @left_rows[i][col].to_s.downcase }
+      ord = Sorting.order((0...@leftovers.size).to_a, desc, &by)
+      @leftovers = @leftovers.values_at(*ord)
+      @left_rows = @left_rows.values_at(*ord)
+    end
+    @left_table.selection = []
+    @left_table.cell_rows = @left_rows
+    @left_path.text = ''
   end
 
   def check_all_leftovers(v)

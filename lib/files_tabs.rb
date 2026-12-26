@@ -3,6 +3,7 @@
 require_relative 'snapshots'
 require_relative 'advice'
 require_relative 'dupes'
+require_relative 'sorting'
 
 module FilesTabs
   NEED_SCAN = 'Сначала просканируйте диск или папку на вкладке «Диск».'
@@ -21,10 +22,9 @@ module FilesTabs
       }
       @gr_status = label(NEED_SCAN) { stretchy false }
       @gr_table = table {
-        text_column('Папка')
-        text_column('Изменение')
-        text_column('Было')
-        text_column('Стало')
+        %w[Папка Изменение Было Стало].each_with_index do |t, i|
+          text_column(t) { on_clicked { growth_sort(i) } }
+        end
         cell_rows []
         sortable false
         selection_mode :zero_or_one
@@ -87,15 +87,31 @@ module FilesTabs
 
     before = Snapshots.load(snap.file)
     @gr_rows = Snapshots.diff(before, @gr_now, @gr_root).first(MAX_ROWS)
-    @gr_table.selection = []
-    @gr_table.cell_rows = @gr_rows.map do |c|
-      [c.path, signed(c.delta), c.before ? Fmt.size(c.before) : 'не было или < 10 МБ', c.after ? Fmt.size(c.after) : 'нет или < 10 МБ']
-    end
+    growth_fill
     total = @gr_now[@gr_root].to_i - before[@gr_root].to_i
     @gr_status.text = "#{@gr_root} с #{snap_date(snap.time)}: #{signed(total)}. " +
                       (@gr_rows.empty? ? 'Папок, изменившихся на 20 МБ и больше, нет.' : 'Показаны изменения от 20 МБ.')
   rescue SystemCallError => e
     @gr_status.text = "Не удалось прочитать прошлое сканирование: #{e.message}"
+  end
+
+  GROWTH_KEYS = [->(c) { c.path.downcase }, ->(c) { c.delta }, ->(c) { c.before.to_i }, ->(c) { c.after.to_i }].freeze
+
+  def growth_fill
+    if (col, desc = sort_state(:growth))
+      @gr_rows = @gr_rows.values_at(*Sorting.order(@gr_rows, desc, &GROWTH_KEYS[col]))
+    end
+    @gr_table.selection = []
+    @gr_table.cell_rows = @gr_rows.map do |c|
+      [c.path, signed(c.delta), c.before ? Fmt.size(c.before) : 'не было или < 10 МБ', c.after ? Fmt.size(c.after) : 'нет или < 10 МБ']
+    end
+  end
+
+  def growth_sort(col)
+    return unless @gr_rows
+
+    sort_toggle(:growth, @gr_table, col, col.positive?)
+    growth_fill
   end
 
   def growth_selected
@@ -135,16 +151,26 @@ module FilesTabs
 
   # ---------------- общая таблица файлов с галочками ----------------
   # Состояние каждой вкладки: таблица, надпись, файлы (UserFiles::Item) и строки
-  Pick = Struct.new(:table, :status, :items, :rows, :summary, :job, :hint, keyword_init: true)
+  Pick = Struct.new(:table, :status, :items, :rows, :summary, :job, :hint, :keys, keyword_init: true)
+
+  BY_NAME = ->(i) { File.basename(i.path).downcase }
+  BY_SIZE = ->(i) { i.size }
+  BY_TIME = ->(i) { i.mtime.to_f }
+  BY_DIR = ->(i) { File.dirname(i.path).downcase }
 
   def pick(key) = (@picks ||= {})[key] ||= Pick.new(items: [], rows: [], summary: '')
 
+  # columns: название столбца => по чему сортировать; row: файл → ячейки
   def pick_table(key, columns, &row)
     pk = pick(key)
     pk.hint = row
+    pk.keys = columns.values
     pk.table = table {
-      checkbox_column('☑') { editable true }
-      columns.each { |c| text_column(c) }
+      checkbox_column('☑') {
+        editable true
+        on_clicked { pick_sort(key, 0) } # отмеченные — наверх
+      }
+      columns.keys.each_with_index { |c, i| text_column(c) { on_clicked { pick_sort(key, i + 1) } } }
       cell_rows []
       sortable false
       selection_mode :zero_or_one
@@ -165,9 +191,30 @@ module FilesTabs
     pk.items = items
     pk.summary = summary
     pk.rows = items.map { |i| [false] + pk.hint.call(i) }
+    pick_order(key)
+    pick_total(key)
+  end
+
+  def pick_sort(key, col)
+    pk = pick(key)
+    # галочки, размер и дата — сразу по убыванию
+    sort_toggle(key, pk.table, col, col.zero? || pk.keys[col - 1].call(PICK_SAMPLE).is_a?(Numeric))
+    pick_order(key)
+  end
+
+  PICK_SAMPLE = UserFiles::Item.new(path: 'C:\\x', size: 1, mtime: Time.at(0), reason: '', group: 1)
+
+  # Файлы и строки с галочками переставляем вместе: по номеру строки решается, что удалять
+  def pick_order(key)
+    pk = pick(key)
+    if (col, desc = sort_state(key))
+      by = col.zero? ? ->(i) { pk.rows[i][0] ? 1 : 0 } : ->(i) { pk.keys[col - 1].call(pk.items[i]) }
+      ord = Sorting.order((0...pk.items.size).to_a, desc, &by)
+      pk.items = pk.items.values_at(*ord)
+      pk.rows = pk.rows.values_at(*ord)
+    end
     pk.table.selection = []
     pk.table.cell_rows = pk.rows
-    pick_total(key)
   end
 
   def pick_mark(key)
@@ -302,7 +349,7 @@ module FilesTabs
         label('Большие старые файлы, архивы, образы дисков, установщики в Загрузках, недокачанное.')
       }
       pick(:advice).status = label(NEED_SCAN) { stretchy false }
-      pick_table(:advice, ['Файл', 'Размер', 'Почему', 'Изменён', 'Папка']) do |i|
+      pick_table(:advice, { 'Файл' => BY_NAME, 'Размер' => BY_SIZE, 'Почему' => ->(i) { i.reason }, 'Изменён' => BY_TIME, 'Папка' => BY_DIR }) do |i|
         [File.basename(i.path), Fmt.size(i.size), i.reason, i.mtime.strftime('%d.%m.%Y'), File.dirname(i.path)]
       end
       horizontal_box {
@@ -346,7 +393,7 @@ module FilesTabs
         label('Одинаковые по содержимому файлы от 1 МБ. Имена могут отличаться.')
       }
       pick(:dupes).status = label(NEED_SCAN) { stretchy false }
-      pick_table(:dupes, ['Группа', 'Файл', 'Размер', 'Изменён', 'Папка']) do |i|
+      pick_table(:dupes, { 'Группа' => ->(i) { i.group.to_s.rjust(9) }, 'Файл' => BY_NAME, 'Размер' => BY_SIZE, 'Изменён' => BY_TIME, 'Папка' => BY_DIR }) do |i|
         [i.group.to_s, File.basename(i.path), Fmt.size(i.size), i.mtime.strftime('%d.%m.%Y'), File.dirname(i.path)]
       end
       horizontal_box {

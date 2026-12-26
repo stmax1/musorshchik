@@ -15,6 +15,7 @@ require_relative '../lib/snapshots'
 require_relative '../lib/advice'
 require_relative '../lib/dupes'
 require_relative '../lib/updater'
+require_relative '../lib/sorting'
 
 TMP = Dir.mktmpdir('musor-test-')
 puts "Временная папка тестов: #{TMP}"
@@ -25,6 +26,15 @@ def make_tree(root)
   File.binwrite(File.join(root, 'big.mkv'), 'x' * (600 * 1024)) # больше порога мелких файлов
   File.binwrite(File.join(root, 'a', 'small.txt'), 'y' * 100)
   File.binwrite(File.join(root, 'a', 'b', 'c.bin'), 'z' * 2000)
+end
+
+class TestSorting < Minitest::Test
+  def test_order
+    a = [3, nil, 1, 3, 2]
+    assert_equal [2, 4, 0, 3, 1], Sorting.order(a, false) { |x| x }
+    assert_equal [0, 3, 4, 2, 1], Sorting.order(a, true) { |x| x }, 'пустые в конце, равные в прежнем порядке'
+    assert_equal [], Sorting.order([], true) { |x| x }
+  end
 end
 
 class TestPlural < Minitest::Test

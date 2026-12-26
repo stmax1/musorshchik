@@ -19,11 +19,13 @@ module StartupTab
       }
       @st_status = label('') { stretchy false }
       @st_table = table {
-        checkbox_column('Вкл') { editable true }
-        text_column('Название')
-        text_column('Заметка')
-        text_column('Где')
-        text_column('Что запускается')
+        checkbox_column('Вкл') {
+          editable true
+          on_clicked { sort_startup(0) }
+        }
+        ['Название', 'Заметка', 'Где', 'Что запускается'].each_with_index do |t, i|
+          text_column(t) { on_clicked { sort_startup(i + 1) } }
+        end
         cell_rows []
         sortable false
         selection_mode :zero_or_one
@@ -56,10 +58,7 @@ module StartupTab
     items = Startup.list(include_microsoft: @st_ms.checked?)
     order = ->(i) { [i.suspicious? ? 0 : (i.missing? ? 1 : 2), i.kind == :task ? 1 : 0, i.name.downcase] }
     @st_items = items.sort_by(&order)
-    @st_rows = @st_items.map { |i| [i.enabled, i.name, i.note, i.where_text, i.command] }
-    @st_table.selection = []
-    @st_table.cell_rows = @st_rows
-    @st_cur = nil
+    show_startup
     bad = @st_items.count(&:suspicious?)
     broken = @st_items.count(&:missing?)
     @st_status.text = "Записей: #{@st_items.size}, включено: #{@st_items.count(&:enabled)}" +
@@ -67,6 +66,24 @@ module StartupTab
                       (broken.positive? ? ", битых: #{broken}" : '')
   rescue StandardError => e
     @st_status.text = "Не удалось прочитать автозагрузку: #{e.message}"
+  end
+
+  STARTUP_KEYS = [->(i) { i.enabled ? 1 : 0 }, ->(i) { i.name.downcase }, ->(i) { i.note.to_s.empty? ? nil : i.note.downcase },
+                  ->(i) { i.where_text.downcase }, ->(i) { i.command.to_s.downcase }].freeze
+
+  def sort_startup(col)
+    sort_toggle(:startup, @st_table, col, col.zero?)
+    show_startup
+  end
+
+  def show_startup
+    if (col, desc = sort_state(:startup))
+      @st_items = @st_items.values_at(*Sorting.order(@st_items, desc, &STARTUP_KEYS[col]))
+    end
+    @st_rows = @st_items.map { |i| [i.enabled, i.name, i.note, i.where_text, i.command] }
+    @st_table.selection = []
+    @st_table.cell_rows = @st_rows
+    @st_cur = nil
   end
 
   def startup_toggled(row, data)

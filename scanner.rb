@@ -139,6 +139,7 @@ class ScannerApp
   include StartupTab
   include CleanerTab
   include FilesTabs
+  include Sorting
 
   # Вкладки по порядку: ключ, заголовок, нужны ли права администратора. Содержимое, кроме «Диска»,
   # строится при первом открытии, поэтому окно появляется быстрее.
@@ -247,10 +248,9 @@ class ScannerApp
               on_selected { |c| @table_mode = c.selected; refresh_table }
             }
             @table = table {
-              text_column('Имя')
-              text_column('Размер')
-              text_column('% от папки')
-              text_column('Файлов')
+              ['Имя', 'Размер', '% от папки', 'Файлов'].each_with_index do |t, i|
+                text_column(t) { on_clicked { sort_toggle(:disk, @table, i, i.positive?); refresh_table } }
+              end
               cell_rows []
               sortable false # строки связаны с @table_nodes по номеру
               selection_mode :zero_or_one
@@ -928,7 +928,11 @@ class ScannerApp
                    else
                      kids(@view).first(500)
                    end
-    @table_nodes.unshift(:up) if @view&.parent
+    if (col, desc = sort_state(:disk))
+      by = [->(n) { n.name.downcase }, ->(n) { fsize(n) }, ->(n) { fsize(n) }, ->(n) { n.dir? ? n.files : nil }][col]
+      @table_nodes = @table_nodes.values_at(*Sorting.order(@table_nodes, desc, &by))
+    end
+    @table_nodes = [:up] + @table_nodes if @view&.parent
     base = @view ? fsize(@view).to_i : 0
     @table_refreshing = true
     begin

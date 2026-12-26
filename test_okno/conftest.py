@@ -96,7 +96,7 @@ class Programma:
         """Все надписи окна."""
         return [e.window_text() for e in (okno or self.okno).descendants(control_type="Text") if e.window_text()]
 
-    def spisok(self):
+    def spisok(self, nomer=0):
         """Видимая таблица напрямую через сообщения ListView: UI Automation иногда не отдаёт в ней столбцы."""
         naydeno = []
 
@@ -106,11 +106,11 @@ class Programma:
             return True
 
         win32gui.EnumChildWindows(self.hwnd, shag, None)
-        return ListViewWrapper(naydeno[0])
+        return ListViewWrapper(naydeno[nomer])
 
-    def tablica(self):
+    def tablica(self, nomer=0):
         """Строки таблицы без столбца с галочками: список списков, пустые строки отброшены."""
-        t = self.spisok()
+        t = self.spisok(nomer)
         stroki = [[t.get_item(r, c).text() for c in range(t.column_count())] for r in range(t.item_count())]
         return [s if s[0] else s[1:] for s in stroki if any(s)]
 
@@ -120,6 +120,32 @@ class Programma:
         for r in range(t.item_count()):
             if imya in t.get_item(r, 0).text():
                 t.get_item(r, 0).select()
+                return
+        raise AssertionError(f"в таблице нет строки «{imya}»")
+
+    @staticmethod
+    def klik(hwnd, x, y):
+        """Щелчок сообщениями, без настоящей мыши. Координаты внутри окна hwnd."""
+        lp = (y << 16) | (x & 0xFFFF)
+        win32gui.PostMessage(hwnd, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, lp)
+        win32gui.PostMessage(hwnd, win32con.WM_LBUTTONUP, 0, lp)
+        time.sleep(0.5)
+
+    def zagolovok(self, stolbec, nomer=0):
+        """Щёлкнуть по заголовку столбца с этим названием."""
+        t = self.spisok(nomer)
+        imena = [c["text"] for c in t.columns()]
+        h = t.get_header_control()
+        r = h.get_column_rectangle(imena.index(stolbec))
+        self.klik(h.handle, (r.left + r.right) // 2, (r.top + r.bottom) // 2)
+
+    def galochka(self, imya):
+        """Щёлкнуть по галочке в строке, где есть imya."""
+        t = self.spisok()
+        for r in range(t.item_count()):
+            if any(imya in t.get_item(r, c).text() for c in range(1, t.column_count())):
+                k = t.get_item(r, 0).rectangle(area="all")
+                self.klik(t.handle, k.left + 14, (k.top + k.bottom) // 2)
                 return
         raise AssertionError(f"в таблице нет строки «{imya}»")
     @staticmethod
