@@ -92,8 +92,8 @@ class TestMft < Minitest::Test
     assert s.done?
     total, free = Win32.disk_space('C:\\')
     used = total - free
-    # MFT считает логические размеры: в пределах ±15% от занятого места
-    assert_in_delta used, s.root.size, used * 0.15
+    # MFT считает логические размеры, а Windows бывает сжата (CompactOS): в пределах ±25% от занятого места
+    assert_in_delta used, s.root.size, used * 0.25
     assert s.root.files > 100_000
     names = s.root.children.map(&:name)
     %w[Windows Users].each { |n| assert_includes names, n }
