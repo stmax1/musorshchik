@@ -54,7 +54,7 @@ jobs:
           "MUSOR_APP=$d\Musorshchik.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Тесты окна установленной программы
         run: |
-          python -m pytest test_okno -v --tb=short
+          python -m pytest test_okno -v --tb=short -x
           if ($LASTEXITCODE) { throw 'тесты окна не прошли' }
       - name: Обновление поверх и отказ, когда программа открыта
         run: |

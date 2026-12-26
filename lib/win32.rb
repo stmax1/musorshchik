@@ -3,6 +3,21 @@
 require 'fiddle'
 require 'fiddle/import'
 
+# Fiddle открывает dll через LoadLibraryA и не находит её, если в пути есть русские буквы
+# (имя пользователя Windows, папка установки). Загружаем по полному пути сами, дальше хватает имени файла.
+module FiddleUnicodePath
+  def dlopen(lib)
+    return super if lib.nil? || lib.to_s.ascii_only?
+
+    @load_library ||= Fiddle::Function.new(super('kernel32.dll')['LoadLibraryW'], [Fiddle::TYPE_VOIDP], Fiddle::TYPE_VOIDP)
+    path = lib.to_s.tr('/', '\\')
+    return super if @load_library.call("#{path}\0".encode('UTF-16LE')).null?
+
+    super(File.basename(lib.to_s))
+  end
+end
+Fiddle.singleton_class.prepend(FiddleUnicodePath)
+
 module Win32
   module K32
     extend Fiddle::Importer
@@ -89,39 +104,10 @@ module Win32
 
   def self.last_runas_code = @last_runas_code
 
-  # Путь к нашему exe (Ocran). ENV['OCRAN_EXECUTABLE'] у русских имён приходит «кракозябрами»
-  # (UTF-8, прочитанный как cp1251, иногда дважды) — тогда чиним кодировку, а если не вышло,
-  # берём путь exe родительского процесса (Ocran-заглушка запускает rubyw.exe).
+  # Путь к Musorshchik.exe (передаёт tools\launcher.cs) или nil при запуске из исходников
   def self.self_exe
-    raw = ENV['OCRAN_EXECUTABLE']
-    return nil if raw.nil? || raw.empty?
-
-    s = raw.dup
-    3.times do
-      return s if File.exist?(s)
-
-      begin
-        s = s.encode('Windows-1251').force_encoding('UTF-8')
-        break unless s.valid_encoding?
-      rescue EncodingError
-        break
-      end
-    end
-    parent_exe || raw
-  end
-
-  def self.parent_exe
-    require 'win32ole'
-    wmi = WIN32OLE.connect('winmgmts:\\\\.\\root\\cimv2')
-    ppid = nil
-    wmi.ExecQuery("SELECT ParentProcessId FROM Win32_Process WHERE ProcessId=#{Process.pid}").each { |p| ppid = p.ParentProcessId }
-    return nil unless ppid
-
-    path = nil
-    wmi.ExecQuery("SELECT ExecutablePath FROM Win32_Process WHERE ProcessId=#{ppid}").each { |p| path = p.ExecutablePath }
-    path && File.exist?(path) ? path : nil
-  rescue StandardError
-    nil
+    exe = ENV['MUSOR_EXE'].to_s
+    exe.empty? || !File.exist?(exe) ? nil : exe
   end
 
   # Понятная причина, почему запуск с правами не удался (код ShellExecute)

@@ -2,27 +2,32 @@
 # Мусорщик — что занимает место на диске (кольцевая диаграмма + таблица, удаление в Корзину)
 # и удаление программ с поиском остатков (вкладка «Программы»). Ruby + glimmer-dsl-libui + WinAPI через Fiddle.
 
-APP_DIR = File.dirname(File.expand_path(__FILE__))
+require 'rbconfig'
+# Имя главного файла Ruby отдаёт в кодировке консоли, и русские буквы в пути превращаются в «????».
+# Путь самого Ruby приходит целым, поэтому в собранной программе (Ruby лежит рядом) считаем от него.
+packed = File.join(RbConfig::TOPDIR, 'src')
+APP_DIR = File.exist?(File.join(packed, 'scanner.rb')) ? packed : File.dirname(File.expand_path(__FILE__))
 # В собранном exe (Ocran) libui.dll лежит рядом со скриптом
 ENV['LIBUIDIR'] = APP_DIR if File.exist?(File.join(APP_DIR, 'libui.dll'))
 
 # Режим помощника: запущен с правами администратора только чтобы удалить остатки, без окна
 if (job_i = ARGV.index('--cleanup'))
-  require_relative 'lib/programs'
+  require File.join(APP_DIR, 'lib/programs')
   Programs.run_cleanup_job(ARGV[job_i + 1].to_s.delete('"'))
   exit!(0)
 end
 
+require File.join(APP_DIR, 'lib/win32') # до libui: учит Fiddle открывать dll по пути с русскими буквами
 require 'glimmer-dsl-libui'
-require_relative 'lib/fs_tree'
-require_relative 'lib/mft'
-require_relative 'lib/programs_tab'
-require_relative 'lib/startup_tab'
-require_relative 'lib/cleaner_tab'
-require_relative 'lib/files_tabs'
-require_relative 'lib/updater'
-require_relative 'lib/theme'
-require_relative 'lib/plural'
+require File.join(APP_DIR, 'lib/fs_tree')
+require File.join(APP_DIR, 'lib/mft')
+require File.join(APP_DIR, 'lib/programs_tab')
+require File.join(APP_DIR, 'lib/startup_tab')
+require File.join(APP_DIR, 'lib/cleaner_tab')
+require File.join(APP_DIR, 'lib/files_tabs')
+require File.join(APP_DIR, 'lib/updater')
+require File.join(APP_DIR, 'lib/theme')
+require File.join(APP_DIR, 'lib/plural')
 
 module Fmt
   UNITS = %w[Б КБ МБ ГБ ТБ].freeze

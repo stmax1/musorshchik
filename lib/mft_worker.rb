@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 # Рабочий процесс быстрого режима: получает на stdin [буква, размер записи, сектор, [[pos, len, idx], ...]],
 # читает эти куски $MFT с тома, разбирает и отдаёт результаты на stdout через Marshal.
-require_relative 'mft'
+require 'rbconfig'
+# как в scanner.rb: путь главного файла с русскими буквами приходит испорченным, путь самого Ruby — нет
+packed = File.join(RbConfig::TOPDIR, 'src', 'lib', 'mft.rb')
+require File.exist?(packed) ? packed : File.join(File.dirname(File.expand_path(__FILE__)), 'mft.rb')
 
 $stdin.binmode
 $stdout.binmode

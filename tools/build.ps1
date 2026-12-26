@@ -8,19 +8,19 @@ $env:Path = (Split-Path $ruby) + ';' + $env:Path
 $ver = [regex]::Match([IO.File]::ReadAllText("$PWD\lib\version.rb"), "VERSION = '(\d+\.\d+\.\d+)'").Groups[1].Value
 if (-not $ver) { throw 'Не найдена VERSION в lib\version.rb' }
 
-& $ruby tools\fix_ocran.rb
-if ($LASTEXITCODE) { throw 'fix_ocran' }
 if (Test-Path build\app) { Remove-Item build\app -Recurse -Force }
 New-Item -ItemType Directory -Force build, dist | Out-Null
 $libs = Get-ChildItem lib\*.rb | ForEach-Object { "lib\$($_.Name)" }
-& $ruby -S ocran scanner.rb @libs scanner.ico --quiet --windows --icon scanner.ico '--gem-full=glimmer-dsl-libui,libui' `
-    --output Musorshchik.exe --output-dir build\app --set-file-version "$ver.0" --set-product-version "$ver.0" `
-    --set-version-string ProductName Musorshchik --set-version-string FileDescription Musorshchik `
-    --set-version-string CompanyName St_Max --set-version-string OriginalFilename Musorshchik.exe
+& $ruby -S ocran scanner.rb @libs scanner.ico --quiet --windows '--gem-full=glimmer-dsl-libui,libui' --no-wrapper-exe --output-dir build\app
 if ($LASTEXITCODE) { throw 'ocran' }
+# запускающий exe: компилятор C# есть в любой Windows 10/11
+$cs = [IO.File]::ReadAllText("$PWD\tools\launcher.cs").Replace('0.0.0.0', "$ver.0")
+[IO.File]::WriteAllText("$PWD\build\launcher.cs", $cs, (New-Object Text.UTF8Encoding $true))
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:scanner.ico /out:build\app\Musorshchik.exe build\launcher.cs
+if ($LASTEXITCODE) { throw 'csc' }
 foreach ($f in 'Musorshchik.exe', 'bin\rubyw.exe', 'src\scanner.rb', 'src\lib\mft_worker.rb', 'src\scanner.ico') {
     if (-not (Test-Path "build\app\$f")) { throw "в сборке нет $f" } }
-Remove-Item build\app\*.bat     # запускаем через exe
+Remove-Item build\app\*.bat     # запускаем через exe; no_bundler_setup.rb нужен
 if (Test-Path build\app\msys64) { Remove-Item build\app\msys64 -Recurse -Force }     # msys-2.0.dll программе не нужна
 Copy-Item LICENSE, THIRD-PARTY.md build\app
 # тексты лицензий Ruby и гемов
